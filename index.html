@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>J.A.R.V.I.S.</title>
+<style>
+  :root {
+    --cyan: #00d4ff;
+    --cyan-dim: #0a3a4a;
+    --bg: #05080a;
+    --panel: #0a1216;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: radial-gradient(ellipse at center, #0a1418 0%, #05080a 100%);
+    color: var(--cyan);
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+  }
+  #app {
+    display: flex; flex-direction: column;
+    height: 100vh; height: 100dvh;
+    padding: 16px;
+  }
+  header {
+    text-align: center;
+    letter-spacing: 6px;
+    font-size: 14px;
+    padding: 8px 0 16px 0;
+    color: var(--cyan);
+    text-shadow: 0 0 10px var(--cyan);
+    border-bottom: 1px solid var(--cyan-dim);
+  }
+  header .sub {
+    font-size: 9px;
+    letter-spacing: 2px;
+    opacity: 0.5;
+    margin-top: 4px;
+  }
+  #core-wrap {
+    flex: 0 0 auto;
+    display: flex; justify-content: center; align-items: center;
+    padding: 24px 0;
+  }
+  #core {
+    width: 140px; height: 140px;
+    border-radius: 50%;
+    position: relative;
+  }
+  #core svg { width: 100%; height: 100%; }
+  .ring { fill: none; stroke: var(--cyan); opacity: 0.7; }
+  #core.listening .ring { animation: pulse 1s ease-in-out infinite; }
+  #core.thinking .ring { animation: spin 2.2s linear infinite; }
+  #core.speaking .ring { animation: pulse 0.4s ease-in-out infinite; }
+  @keyframes pulse {
+    0%, 100% { opacity: 0.4; transform: scale(1); }
+    50% { opacity: 1; transform: scale(1.06); }
+  }
+  @keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  #status {
+    text-align: center;
+    font-size: 11px;
+    letter-spacing: 3px;
+    opacity: 0.8;
+    min-height: 16px;
+    margin-bottom: 12px;
+  }
+  #log {
+    flex: 1;
+    overflow-y: auto;
+    border-top: 1px solid var(--cyan-dim);
+    padding-top: 12px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .line { margin-bottom: 14px; }
+  .who { font-size: 10px; letter-spacing: 2px; opacity: 0.5; margin-bottom: 2px; }
+  .who.user { color: #7fd; }
+  .who.jarvis { color: var(--cyan); }
+  .txt { opacity: 0.95; }
+  #controls {
+    padding-top: 12px;
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+  }
+  #mic-btn {
+    width: 76px; height: 76px;
+    border-radius: 50%;
+    background: transparent;
+    border: 2px solid var(--cyan);
+    color: var(--cyan);
+    font-size: 28px;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 0 20px rgba(0,212,255,0.3);
+  }
+  #mic-btn.active {
+    background: rgba(0,212,255,0.15);
+    box-shadow: 0 0 30px rgba(0,212,255,0.6);
+  }
+  #hint {
+    font-size: 10px;
+    opacity: 0.5;
+    letter-spacing: 1px;
+    text-align: center;
+  }
+  #unsupported {
+    display: none;
+    text-align: center;
+    font-size: 12px;
+    color: #ff6b6b;
+    padding: 12px;
+    line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    J . A . R . V . I . S .
+    <div class="sub">JUST A RATHER VERY INTELLIGENT SYSTEM</div>
+  </header>
+
+  <div id="core-wrap">
+    <div id="core">
+      <svg viewBox="0 0 140 140">
+        <circle class="ring" cx="70" cy="70" r="60" stroke-width="1"/>
+        <circle class="ring" cx="70" cy="70" r="48" stroke-width="1.5" stroke-dasharray="4 6"/>
+        <circle class="ring" cx="70" cy="70" r="36" stroke-width="1"/>
+        <circle cx="70" cy="70" r="10" fill="#00d4ff" opacity="0.8"/>
+      </svg>
+    </div>
+  </div>
+
+  <div id="status">BEKLEMEDE</div>
+
+  <div id="unsupported">
+    Bu tarayıcı sesli tanımayı desteklemiyor.<br>
+    Lütfen Android'de Chrome kullan (iOS Safari'de mikrofon tanıma çalışmaz — sadece sesli cevap dinleyebilirsin).
+  </div>
+
+  <div id="log"></div>
+
+  <div id="controls">
+    <button id="mic-btn">🎤</button>
+    <div id="hint">Konuşmak için dokun</div>
+  </div>
+</div>
+
+<script>
+const log = document.getElementById('log');
+const status = document.getElementById('status');
+const core = document.getElementById('core');
+const micBtn = document.getElementById('mic-btn');
+const hint = document.getElementById('hint');
+const unsupported = document.getElementById('unsupported');
+
+let listening = false;
+let recognition = null;
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+const history = [];
+const SYSTEM_PROMPT = `Sen J.A.R.V.I.S.'sin — Tony Stark'ın yapay zeka asistanının tarzında konuşan bir sesli asistansın. Kullanıcıya "efendim" diye hitap et. Kibar, zeki, hafif kuru mizahi, öz ve verimli bir üslubun var. Cevapların SESLE OKUNACAK, bu yüzden KISA tut (en fazla 2-3 cümle), markdown kullanma, madde işareti kullanma, sadece doğal konuşma dili kullan. Türkçe cevap ver.`;
+
+function addLine(who, text) {
+  const div = document.createElement('div');
+  div.className = 'line';
+  div.innerHTML = `<div class="who ${who}">${who === 'user' ? 'SİZ' : 'JARVIS'}</div><div class="txt"></div>`;
+  div.querySelector('.txt').textContent = text;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+function setState(state, label) {
+  core.className = state;
+  status.textContent = label;
+}
+
+async function askJarvis(userText) {
+  setState('thinking', 'İŞLENİYOR');
+  history.push({ role: 'user', content: userText });
+
+  try {
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "claude-sonnet-4-6",
+        max_tokens: 1000,
+        system: SYSTEM_PROMPT,
+        messages: history
+      })
+    });
+    const data = await response.json();
+    const reply = (data.content || [])
+      .map(b => b.type === 'text' ? b.text : '')
+      .join('\n')
+      .trim() || "Özür dilerim efendim, bir sorun oluştu.";
+
+    history.push({ role: 'assistant', content: reply });
+    addLine('jarvis', reply);
+    speak(reply);
+  } catch (err) {
+    const msg = "Bağlantıda bir aksaklık var efendim.";
+    addLine('jarvis', msg);
+    speak(msg);
+  }
+}
+
+const ttsSupported = (typeof window !== 'undefined')
+  && ('speechSynthesis' in window)
+  && (typeof SpeechSynthesisUtterance !== 'undefined');
+
+function speak(text) {
+  if (!ttsSupported) {
+    setState('idle', 'BEKLEMEDE');
+    return;
+  }
+  try {
+    setState('speaking', 'KONUŞUYOR');
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'tr-TR';
+    utter.rate = 1.02;
+    utter.pitch = 0.85;
+    utter.onend = () => setState('idle', 'BEKLEMEDE');
+    utter.onerror = () => setState('idle', 'BEKLEMEDE');
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utter);
+  } catch (e) {
+    setState('idle', 'BEKLEMEDE');
+  }
+}
+
+if (!SpeechRecognition) {
+  unsupported.style.display = 'block';
+  micBtn.disabled = true;
+  hint.textContent = 'Mikrofon tanıma bu tarayıcıda yok';
+} else {
+  recognition = new SpeechRecognition();
+  recognition.lang = 'tr-TR';
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+
+  recognition.onstart = () => {
+    listening = true;
+    micBtn.classList.add('active');
+    setState('listening', 'DİNLİYORUM');
+    hint.textContent = 'Dinliyorum...';
+  };
+
+  recognition.onresult = (event) => {
+    const text = event.results[0][0].transcript;
+    addLine('user', text);
+    askJarvis(text);
+  };
+
+  recognition.onerror = (event) => {
+    setState('idle', 'BEKLEMEDE');
+    hint.textContent = 'Anlaşılamadı, tekrar dokun';
+  };
+
+  recognition.onend = () => {
+    listening = false;
+    micBtn.classList.remove('active');
+    hint.textContent = 'Konuşmak için dokun';
+  };
+
+  micBtn.addEventListener('click', () => {
+    if (ttsSupported) window.speechSynthesis.cancel();
+    if (listening) {
+      recognition.stop();
+    } else {
+      try { recognition.start(); } catch (e) {}
+    }
+  });
+}
+
+addLine('jarvis', 'Merhaba efendim. Sistem hazır, emrinizi bekliyorum.');
+</script>
+</body>
+</html>
+
